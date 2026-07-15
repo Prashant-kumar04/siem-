@@ -1,0 +1,4 @@
+pydantic==2.13.4
+psutil==6.0.0
+pytest==9.0.3
+requests==2.33.0
