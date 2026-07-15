@@ -263,16 +263,23 @@ def organization_trend(
         score = db.execute(
             select(ScoreResult).where(ScoreResult.assessment_id == assessment.id).limit(1)
         ).scalar_one_or_none()
-        if score:
-            trend.append(
-                TrendPoint(
-                    assessment_id=assessment.id,
-                    completed_at=assessment.completed_at,
-                    created_at=assessment.created_at,
-                    overall_score=score.overall_score,
-                    maturity_level=score.maturity_level,
-                )
+        
+        if not score:
+            scores = compute_assessment_scores(db, assessment)
+            db.commit()
+            if not scores:
+                continue
+            score = scores[0]
+            
+        trend.append(
+            TrendPoint(
+                assessment_id=assessment.id,
+                completed_at=assessment.completed_at,
+                created_at=assessment.created_at,
+                overall_score=score.overall_score,
+                maturity_level=score.maturity_level,
             )
+        )
     return trend
 
 
