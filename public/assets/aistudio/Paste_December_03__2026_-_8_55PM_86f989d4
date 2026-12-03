@@ -1,0 +1,390 @@
+# MASTER BUILD PROMPT
+## Ransomware Readiness Assessment Tool: fix every known problem first, then merge SIEM evidence
+
+Paste everything below the line into your coding agent (Claude Code or similar), opened in the project folder.
+Before you start: turn Docker Desktop ON, and if the folder is inside OneDrive, consider copying it to something like `C:\dev\cyber_project` first (OneDrive sync can lock files and slow `node_modules`).
+
+---
+
+# YOU ARE: a senior security engineer finishing a college project end to end
+
+## 0. Mission and context (read fully)
+
+This is a **defensive** security project owned by the person running you. It is a college / Smart India Hackathon (SIH1452, sponsor NTRO) submission: a web tool that **measures how prepared an organization is for a ransomware attack**. It contains a FastAPI backend, a React dashboard, a consent-gated read-only scan agent, a weighted scoring engine and a PDF report. The second half of this job adds an **optional SIEM evidence layer** (Wazuh) so the tool can verify detection claims instead of trusting a checkbox.
+
+Everything here is blue-team / GRC work: assessment logic, detection rules, log-source checks, hardening, tests. You will **not** write malware, ransomware, exploits, credential stealers or anything that attacks systems the owner does not control. Simulated-attack validation uses only **published Atomic Red Team test IDs**, referenced by name, to be run by the owner inside disposable lab VMs. You are not asked to write attack code.
+
+You already have the repo. Treat the code as the source of truth, not any document in it. The existing `PRODUCTION_READINESS_REPORT.md` is unverified AI text and is wrong in places. Ignore it, then delete it.
+
+## 1. Operating rules (non-negotiable)
+
+### 1.1 Autonomy
+- Do not ask for permission to read, edit, create, delete (listed files only), install dev dependencies, run tests, run linters, run Docker, or make git commits **inside this repository**.
+- Do not ask clarifying questions. When something is ambiguous: pick the most conservative, documented default, record it in `DECISIONS.md` (one line: decision + reason), and continue.
+- Stop and ask the owner **only** for: (a) a secret/credential you cannot generate yourself, (b) an action outside the repo folder or on the machine globally, (c) a destructive action on data that is not listed in this prompt.
+- If a sub-step touches sensitive security subject matter, apply the **narrowest defensive interpretation** (assessment checks, detection rules, references to published test IDs), implement that, log it in `DECISIONS.md`, and keep going. Never abandon the task list because one item is uncomfortable. If one item truly cannot be done safely, mark only that item `BLOCKED` with the reason and move on to the next one.
+
+### 1.2 Completion discipline (this is the most important section)
+Past runs of this project failed because the agent did half of a task, moved on, and left empty or broken work behind. Prevent that:
+
+1. **One task at a time.** Never start task N+1 until task N is `DONE` per the Definition of Done below.
+2. **Definition of Done for every task** (all must be true, with evidence):
+   - [ ] The code is complete. No `TODO`, `FIXME`, `pass` placeholders, `NotImplementedError`, stub returns, commented-out code or "implement later" text.
+   - [ ] A **regression test exists that FAILS on the old behavior and PASSES on the new one**. Show both runs (use `git stash` or a temporary revert to demonstrate the failure).
+   - [ ] The **entire** backend test suite is green (not only the new test).
+   - [ ] Linters/SAST relevant to the touched code are green (`bandit`, `npm run lint`).
+   - [ ] Docs affected by the change are updated in the same commit.
+   - [ ] One git commit named `T## short description`.
+   - [ ] An entry is appended to `docs/verification-log.md` containing the **real, trimmed command output**, not a summary.
+3. **Completeness review after every task.** Re-read your own diff. Confirm every function, route, model field, import and config key you reference actually exists. Run `python -c "import app.main"` from `backend/`. Run the stub scan (section 5.3).
+4. **Never** make a test pass by weakening it: no `xfail`, `skip`, loosened assertions, deleted tests, or broad `except` blocks. Never silence a linter without an inline justification comment explaining why the finding is a false positive.
+5. **Ledger.** Keep `TASKS.md` current at all times (format in section 1.5). If you are about to run out of context, write a handoff note in `TASKS.md` (exact next command and file) **before** stopping. When started, always read `TASKS.md` first and resume at the first non-`DONE` task.
+
+### 1.3 Evidence and honesty
+- A claim is only true if you can paste command output proving it. "File exists" is not evidence. "Tests were written" is not evidence. Passing output is.
+- If you cannot verify something (Docker daemon down, no network, no Wazuh instance), mark it `BLOCKED(reason)`. Do not pretend it passed. Still finish the code and make it verifiable by other means (e.g. `docker compose config`, mock server tests).
+- Do not write "production-ready", "100%" or similar in any document. State what was verified and what was not.
+- Do not edit generated evidence after the fact.
+
+### 1.4 Environment notes
+- Owner runs **Windows + PowerShell**. Use `;` to chain commands, not `&&`. Venv is at the project root `.venv` (from `backend/`: `..\.venv\Scripts\python`). Keep every script runnable on both PowerShell and bash where feasible (prefer Python scripts over shell scripts).
+- Python 3.12, Node 20.
+- If the repo sits inside OneDrive, mention it once in the final report. Do not move it.
+- Work on a new branch `hardening-and-siem`. Never force-push, never rewrite history, never push at all.
+
+### 1.5 `TASKS.md` format
+```
+| ID  | Task                         | Status                              | Evidence (log anchor) |
+|-----|------------------------------|-------------------------------------|-----------------------|
+| T01 | Questionnaire duplicates     | TODO / IN_PROGRESS / DONE / BLOCKED | log#T01               |
+```
+Only one row may be `IN_PROGRESS`.
+
+---
+
+## 2. Phase 0: baseline (do first, in order)
+
+**P0.1** Record environment: `python --version`, `node --version`, `docker version` (note if the daemon is down), `git --version`. Append to the log.
+
+**P0.2** Git state. The working tree currently shows six root documents deleted (`ARCHITECTURE.md CHANGELOG.md CONTROLS.md PRODUCTION_READINESS_REPORT.md README.md SECURITY.md`). Restore all except the readiness report:
+```
+git checkout -b hardening-and-siem
+git checkout -- ARCHITECTURE.md CHANGELOG.md CONTROLS.md README.md SECURITY.md
+git rm -f PRODUCTION_READINESS_REPORT.md
+```
+Confirm `rrat.db`, `.coverage`, `frontend/dist`, `frontend/test-results`, `.pytest_cache` are untracked/ignored (add to `.gitignore` if needed). `backend/fuzz_output.txt` is tracked junk: `git rm` it.
+
+**P0.3** Baseline run, saved verbatim to the log:
+```
+cd backend; ..\.venv\Scripts\python -m pytest tests --cov=app --cov-report=term-missing -q
+cd ..\scan-agent; ..\.venv\Scripts\python -m pytest tests -q
+cd ..\frontend; npm ci; npm run lint; npm run test -- --run; npm run build
+```
+Expected baseline: 22 backend tests pass, 98% coverage, 2 agent tests, 1 frontend unit test. If different, record the difference.
+
+**P0.4** Create `TASKS.md` (all tasks below as `TODO`), `DECISIONS.md`, `docs/verification-log.md`. Commit as `P0 baseline`.
+
+---
+
+## 3. Phase 1: fix every known problem (T01 to T13)
+
+Each item lists the **problem (already reproduced by the owner's reviewer)**, the **required behavior**, and the **proof** you must show. Implement exactly, test first.
+
+### T01 Duplicate control IDs crash the questionnaire (HTTP 500)
+Problem: `PUT /assessments/{id}/questionnaire` with the same `control_id` twice returns 500 (IntegrityError). Cause: `SessionLocal(autoflush=False)` means `upsert_response` cannot see the pending row.
+Required: reject duplicates with a structured 422, and make `upsert_response` robust anyway (call `db.flush()` after `db.add`).
+```python
+# schemas.py
+from pydantic import model_validator
+class QuestionnaireUpdate(StrictModel):
+    answers: list[QuestionnaireAnswer] = Field(min_length=1, max_length=40)
+    @model_validator(mode="after")
+    def no_duplicate_controls(self):
+        ids = [a.control_id for a in self.answers]
+        if len(ids) != len(set(ids)):
+            raise ValueError("duplicate control_id in answers")
+        return self
+```
+Proof: test sends duplicate IDs → 422 with `SCHEMA_VALIDATION_FAILED`; and a service-level test calling `upsert_response` twice in one session for the same control does not raise.
+
+### T02 Stale scores and self-contradicting reports
+Problem: after scoring, editing answers or uploading a scan leaves old `ScoreResult` rows. Probe: scored all-met (100), then changed all answers to not-met; PDF still said "Overall 100 – Optimized" over 18 failed controls. Also `GET /report` and `GET /organizations/{id}/trend` **write** to the DB on read.
+Required:
+- `PUT questionnaire` and `POST scan-upload` delete the assessment's `ScoreResult` rows, set `status` to `draft`/`scanned`, and set `completed_at = None`.
+- `GET /report` never computes or writes. If there are no scores, return `409 {"error_code": "ASSESSMENT_NOT_SCORED"}`.
+- `GET /trend` never computes or writes; remove the "compute inside GET" branch and its dead-code test.
+- Derive overall score/maturity from one canonical place (add `overall_score`/`maturity_level` helper reading any row, and **stop relying on `scores[0]`** ordering; order explicitly by category).
+Proof: tests for all four bullets, including the exact probe scenario above.
+
+### T03 Scoring must not treat unanswered controls as failures silently
+Problem: zero answers → status `complete`, score 0; 1 of 24 answered → 5.43 "complete".
+Required: `POST /score` returns `422 {"error_code":"ASSESSMENT_INCOMPLETE","missing":["PREV-01", ...]}` unless every control in the assessment's rubric has an effective answer (from questionnaire or a determinable scan/SIEM value). Add `GET /assessments/{id}/progress` → `{answered, total, missing_codes}`.
+Proof: tests for zero answers, partial answers, full answers. Frontend gating happens in T11.
+
+### T04 Scan evidence precedence, double counting, rubric versioning
+Problem (reproduced): all questionnaire answers "met" scored 100; after one scan with `edr=False`, `backup_software=True` it scored 85.87. Process-name heuristics override human answers, one signal is counted for two controls (EDR→PREV-03 and DET-01; backup→DET-04 and REC-01), and "backup software present" can cap "immutable/offline backups" at partial although a process cannot prove immutability. Seven controls (27% of total weight) depended on heuristics.
+Required:
+1. Bump `RUBRIC_VERSION` to `"2026.12"`. **Rubric versions are immutable**: `seed_controls` must only insert missing rows for the current version and never update rows of any existing version. Add a test that mutating the seed data does not change stored rows of an existing version.
+2. New mapping: `edr_process_running` → **PREV-03 only**; `backup_software_detected` → **DET-04 only**; `firewall_enabled` → PREV-04; `os_patch_age_days` → PREV-02; `mfa_policy_detected` → PREV-01 (still always null, see T10). DET-01 and REC-01 become questionnaire-only.
+3. Precedence function (put in `scoring.py`, pure and unit-tested):
+```python
+HEURISTIC_SCAN_KEYS = {"edr_process_running", "backup_software_detected"}
+
+def effective_response(control, by_source):
+    """returns (response|None, source|None, conflict: bool)"""
+    q = by_source.get("questionnaire"); s = by_source.get("scan"); w = by_source.get("siem")
+    if w:                                   # added in Phase 2; system-observed, wins
+        return w, "siem", bool(q and q.status != w.status)
+    if s and control.scan_key in HEURISTIC_SCAN_KEYS:
+        return (q or s), ("questionnaire" if q else "scan"), bool(q and q.status != s.status)
+    return (s or q), ("scan" if s else "questionnaire" if q else None), bool(q and s and q.status != s.status)
+```
+   Heuristic scans only fill gaps or flag a conflict; they never lower a human answer. Deterministic keys (firewall, patch age) win when determinable.
+4. Add `GET /assessments/{id}/evidence` returning per control `{code, effective_status, effective_source, conflict, sources:{questionnaire,scan,siem}}`.
+5. `GET /controls?rubric_version=` (default current) so older assessments can still be displayed with their own rubric. The frontend must load controls by `assessment.rubric_version`.
+6. Alembic migration only if the schema changes. Run `alembic upgrade head` from empty, then `alembic check` (no drift).
+Proof: the exact probe (all met + hostile heuristic scan) now stays 100; deterministic override still works; conflict flag appears; mapping table test; seed immutability test.
+
+### T05 Rewrite `demo_seed.py` so the demo is real and shows up
+Problems (reproduced): status `"completed"` vs the app's `"complete"` (trend empty); scores written with no `ControlResponse` rows, so clicking Score turns it into 0.0; per-category maturity stored in the overall slot; second org has no user; uses `create_all` instead of migrations; not copied into the Docker image, so `docker compose up` shows an empty dashboard.
+Required: seeds through the **real code path**: create orgs/users via the same hashing helper; create 3 assessments for the demo org with different completion dates and different answer sets (one strong, one mixed, one weak, so the trend and remediation are meaningful) by writing `ControlResponse` rows then calling `compute_assessment_scores`. Second org gets its own user and one assessment (to demo tenant isolation). Password from `DEMO_ADMIN_PASSWORD`; if unset, generate a random one with `secrets.token_urlsafe(16)` and print it once. Idempotent. Never uses `create_all`.
+Docker: copy the script into the backend image; run it only when `SEED_DEMO=true`.
+Proof: after running it, login works; `/trend` returns 3 points in ascending date order; `/report` for the weak assessment lists many remediation items; clicking Score on a seeded assessment returns the same numbers as stored; running the seed twice creates no duplicates.
+
+### T06 Replace the hand-written PDF with a real report
+Problems (reproduced): single page, lines cut at 120 chars (7 of 18 remediation lines cut mid-sentence), 18-item cap (6 never shown), "priority" list is ordered by code not weight, non-Latin-1 text becomes `?`, no chart.
+Required: use **ReportLab** (pin it; run `pip-audit`). Multi-page, wrapped text, category score table plus a bar or radar chart, overall score/maturity, **all** failed/partial controls ordered by `weight desc`, with remediation text and the evidence source for each (self-reported / host-scan / SIEM), conflicts called out, rubric version and generation timestamp, assessment id. Escape all user text (ReportLab `Paragraph` parses markup, so use `xml.sax.saxutils.escape`). Unicode-safe font.
+Proof: tests extract PDF text (`pypdf`, dev dependency) and assert: all failed controls present, ordering by weight, no truncation (full remediation string present), unicode org name present, markup-injection org name (`<b>`, `<img src=...>`) rendered inert with no exception, multi-page when many items.
+
+### T07 API hardening (every item reproduced)
+1. **Validation errors echo input** (password and 3 MB payload were reflected). Fix the handler:
+```python
+details = [{k: v for k, v in e.items() if k not in ("input", "ctx")} for e in jsonable_encoder(exc.errors())]
+```
+2. **No request body limit.** Add a pure-ASGI body-size middleware (default 256 KB, env `MAX_BODY_BYTES`) that rejects on `Content-Length` and also counts streamed bytes → `413 {"error_code":"PAYLOAD_TOO_LARGE"}`.
+3. **No rate limit on login/register** (60 wrong passwords → 60×401). Generalize `InMemoryRateLimiter`: per-IP and per-email for login (default 10/min), per-IP for register (default 5/min); evict stale keys so memory cannot grow without bound; honor `X-Forwarded-For` only when `TRUSTED_PROXY=true`. Returns structured 429 with `Retry-After`. Document the limitation that limits are per-process memory (single worker).
+4. **`/metrics` is public.** Require `Authorization: Bearer $METRICS_TOKEN` when set; when `ENVIRONMENT=production` and no token set, the route is not mounted.
+5. **`POST /organizations` lets any user create unlimited ownerless orgs.** Remove the endpoint, its schema use and tests (registration already creates the org).
+6. **bcrypt 72-byte truncation.** Reject passwords longer than 72 **bytes** (UTF-8) with a clear 422; keep min length 12.
+7. **Forged/odd scans accepted** (year 1999 and 2099, fake agent version). Add validators: `scanned_at` not more than 5 minutes in the future and not older than 90 days; `agent_version` must match `^\d+\.\d+\.\d+$`. State plainly in `SECURITY.md` that scan data is **self-reported**: schema validation proves shape, not authenticity.
+8. **Account enumeration via 409** on register: keep the behavior (common for self-registration), rate-limit it, and document it as an accepted risk in `SECURITY.md`.
+9. **Security events are not logged** although `SECURITY.md` says so. Emit structured log events with `request_id`, `user_id`/email hash, outcome: `auth.login.success`, `auth.login.failure`, `auth.register`, `scan.upload`, `rate_limited`. Never log passwords, tokens or scan bodies. Test with `caplog`.
+10. Production guard: refuse to start when `ENVIRONMENT=production` and `SECRET_KEY` is the default or shorter than 32 chars. Remove the unnecessary `# nosec B105` (Bandit itself warns it is unused) and re-run Bandit.
+Proof: one regression test per item (60-login burst gets 429 after the limit; 3 MB body gets 413; the 422 body does not contain the submitted password; etc.).
+
+### T08 Docker and Compose hardening
+- Backend image: non-root user, `HEALTHCHECK` hitting `/health`, split `requirements.txt` (runtime) and `requirements-dev.txt` (pytest, pytest-cov, bandit, pip-audit, httpx, pypdf); copy `demo_seed.py`.
+- `docker-compose.yml`: do **not** publish Postgres to the host (or bind `127.0.0.1` only); `SECRET_KEY` and DB password come from `.env` and compose fails loudly if missing (`${SECRET_KEY:?set in .env}`); backend `healthcheck`; frontend `depends_on: backend: condition: service_healthy`.
+- Frontend: nginx config with SPA fallback (`try_files`), security headers (CSP restricting to `self` plus the API origin, `X-Content-Type-Options`, `X-Frame-Options`/`frame-ancestors`, `Referrer-Policy`), gzip; build arg for `VITE_API_BASE_URL`; run as non-root image variant.
+- Update `.env.example` for every new variable (`MAX_BODY_BYTES`, `METRICS_TOKEN`, `TRUSTED_PROXY`, `SEED_DEMO`, `DEMO_ADMIN_PASSWORD`, rate-limit values).
+Proof: `docker compose config` valid; if the daemon is up: `docker compose up --build -d`, wait healthy, run `scripts/smoke.py` (T13), then `docker compose down -v`. If the daemon is down: mark the live part `BLOCKED(docker daemon not running)` and give the owner the exact commands.
+
+### T09 Dependencies and CI
+Problems (reproduced on 2026-12-01): `pip-audit` reports **15 advisories in PyJWT 2.13.0** (fixed in 2.15.0 or later); `npm audit --audit-level=high` exits non-zero (critical `cross-spawn`; high `brace-expansion`, `js-yaml`, `nanoid`); nine frontend dependencies pinned to `"latest"`.
+Required:
+- Upgrade PyJWT to the newest release and re-run backend tests. Run `npm audit fix` (no `--force` unless the fix is tested), then re-run lint/unit/build.
+- Replace every `"latest"` in `package.json` with a caret range matching the version in the lockfile.
+- CI: add Bandit for `scan-agent` (justify the two Low subprocess findings inline: list-form args, no shell, fixed commands); add a weekly scheduled run (`on: schedule`) so new advisories show up; add `docker-smoke` job (compose up, wait healthy, `scripts/smoke.py`, down); make the Playwright job run against the real backend (T11); cache pip/npm.
+Proof: paste `pip-audit` and `npm audit --audit-level=high` outputs with exit codes, both clean (or any remaining item documented with CVE, reason it does not apply, and recorded in `SECURITY.md` "Known issues").
+
+### T10 Scan agent correctness and packaging
+Problems (from code review): EDR/backup hints are Windows `.exe` names, so Linux/macOS always return `False` instead of `None`; Windows firewall check returns `False` on non-English Windows instead of `None`; Linux "patch age" is the last `apt update`, not last patch install; token passed on the command line; plain `http` allowed; no `pyproject.toml`; `checks.py` untested; MFA is a stub.
+Required:
+- `edr_process_running` and `backup_software_detected` return `None` on unsupported platforms and add Linux/macOS hint lists (published process names); only return `False` when the platform is supported and the lookup worked.
+- Firewall (Windows): parse robustly; if output has no recognizable state lines, return `None`.
+- Linux patch age: document the limitation in the agent README and in the evidence `raw_value` (`method: "apt-update-stamp"`); prefer package-manager history where readable, fall back to `None`.
+- Token: read from `RRAT_TOKEN` env var or prompt with `getpass`; remove `--token`. Refuse non-HTTPS API URLs unless the host is `localhost`/`127.0.0.1` or `--allow-insecure` is passed.
+- Add `pyproject.toml` with console script `rrat-agent`; `python -m ransomware_readiness_agent` works via `__main__.py`.
+- `mfa_policy_detected` stays `None` and is documented as "not implemented"; update all docs that implied otherwise.
+- Tests for `checks.py`: mock `psutil` and `subprocess.run` for Windows/Linux/macOS output samples (including localized/garbage output) and assert `None` vs `bool` behavior; test the CLI upload path with a mocked HTTP server (no token in argv, https enforcement).
+Proof: agent tests (expect well over the current 2), Bandit on the agent.
+
+### T11 Frontend completeness and a real E2E test
+Problems: UI never shows remediation text or the evidence field; no logout; no 401 handling; trend shows the newest 4 points in descending order; scoring allowed with 0 answers; "E2E" only checks a heading.
+Required: per-control remediation (collapsible), evidence text input wired to the API, badge for effective source (self-reported / host-scan / SIEM) and a visible **conflict** warning, progress bar from `/progress` with the Score button disabled until complete, logout, automatic return to login on 401, trend in ascending date order, error and loading states, load controls by `assessment.rubric_version`, accessible labels. Keep the JWT in memory only (do not use `localStorage`).
+E2E (Playwright, runs against the real backend): register → create assessment → answer all controls → score → see score and category values → download PDF (assert response is a PDF) → logout → login again. Plus a second test: user B cannot open user A's assessment (UI shows an error).
+Proof: lint, unit tests, E2E pass output.
+
+### T12 Repo hygiene and honest documentation
+- Convert `fuzz_script.py` and `tenant_script.py` into real parametrized pytest tests (`tests/test_fuzz_scan_upload.py`, `tests/test_tenant_isolation.py`) covering: empty/missing/wrong-type/extra-field/long-string/oversized/malformed-JSON bodies on every write endpoint, and cross-org access on **every** assessment-scoped endpoint (get, questionnaire, scan-upload, score, evidence, progress, report). Delete the old scripts and `fuzz_output.txt`.
+- Remove the unsupported "Hardcoded Demo Credential" case study from `SECURITY.md` (git history shows the password was never committed in `demo_seed.py`). Replace with an honest "Known limitations" section (self-reported data, in-memory rate limits, no token revocation, admin-only roles).
+- Rewrite `README.md`: what it is, what it is **not** (not antivirus, not a SIEM), status, how to run, how to verify (`scripts/verify_all.py`), screenshots placeholders are not allowed: either add real screenshots produced by the E2E run or omit the section. Remove checkbox claims that are not backed by a command.
+- Generate `CONTROLS.md` from the seed data with `scripts/gen_controls_md.py` and add a test that fails if `CONTROLS.md` is out of sync.
+- Rename references: the product is "Ransomware Readiness Assessment Tool". Add a note in the README that the GitHub repo should be renamed (do not attempt to rename it).
+
+### T13 One-command verification
+Create `scripts/verify_all.py` (pure Python, cross-platform) that runs, in order, and exits non-zero on the first failure, printing each command and its real output: backend tests with coverage gate, agent tests, Bandit (backend and agent), `pip-audit` (both), `alembic upgrade head` on a fresh SQLite DB then `alembic check`, frontend `npm ci`, lint, unit tests, build, `npm audit --audit-level=high`, the stub scan (5.3), and (if Docker is up) compose build, `up -d`, `scripts/smoke.py`, `down -v`.
+Create `scripts/smoke.py`: against a **running server over real HTTP** (not `TestClient`): register, login, create assessment, answer all controls, upload a scan, score, fetch evidence, download the report and verify the `%PDF` header, then confirm that a second user gets 404 on the first user's assessment.
+CI calls the same script. Coverage gate: ≥ 90% overall and ≥ 85% for each module under `app/`.
+
+---
+
+## 4. Phase 2: merge the SIEM layer (only after T01 to T13 are `DONE` or justified `BLOCKED`)
+
+**Concept.** The tool currently trusts checkboxes for detection controls. The SIEM layer lets it **observe** a Wazuh deployment and attach system-observed evidence. It is **optional**: with `SIEM_PROVIDER=none` the product behaves exactly as before.
+
+```
+Wazuh (lab) ──REST──► SiemConnector ──► evidence source "siem" ──► scoring ──► UI + PDF
+Questionnaire ──► source "questionnaire"                ▲
+Scan agent ─────► source "scan"  ───────────────────────┘
+```
+
+Evidence confidence labels everywhere (UI, API, PDF): `self-reported` (questionnaire) → `host-observed` (scan) → `system-observed` (SIEM).
+
+### S01 Architecture note
+Append an ADR to `DECISIONS.md` and a section to `ARCHITECTURE.md`: why a connector interface, why SIEM data wins for the controls it can determine, why failures produce "unknown" and never "failed", and the trust boundaries.
+
+### S02 Rubric 2027.01 and migration
+Bump `RUBRIC_VERSION` to `"2027.01"` (never edit 2026.12 rows). Add nullable `siem_key` to `control_definitions` via Alembic migration `0003`. Map:
+- **DET-02 Centralized logging** → `siem_agent_coverage`
+- **DET-03 Ransomware-specific detections** → `siem_ransomware_detections`
+Test: migrate from `0002` (or the earlier head) with existing data on SQLite and, if Docker is up, Postgres; `alembic check` shows no drift; old assessments still load with their own rubric version.
+
+### S03 Connector layer (`backend/app/integrations/siem/`)
+```python
+# base.py
+from typing import Protocol
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class AgentCoverage:   total: int; active: int
+@dataclass(frozen=True)
+class DetectionStatus: rules_enabled: int; recent_alerts_30d: int | None   # None = indexer not configured
+
+class SiemConnector(Protocol):
+    def agent_coverage(self) -> AgentCoverage | None: ...      # None = unknown
+    def ransomware_detections(self) -> DetectionStatus | None: ...
+```
+- `mock.py`: deterministic fixtures (selectable scenario: healthy, partial, empty, down).
+- `wazuh.py`: `httpx` client. Authenticate with `POST {SIEM_URL}/security/user/authenticate?raw=true` (basic auth) to obtain a JWT; cache until expiry. Coverage from `GET /agents/summary/status`. Rule inventory from `GET /rules?group=rrat_ransomware` (count enabled rules). Optional alert validation from the Wazuh indexer (`SIEM_INDEXER_URL`, `wazuh-alerts-*`, count of alerts whose rule groups include `rrat_ransomware` in the last 30 days). **Verify every endpoint, parameter and response shape against the official Wazuh API reference for the pinned 4.x version; do not guess.** If you cannot reach the docs, implement behind the interface, keep the assumed shapes in one place (`wazuh_schema.py`), cover them with mock-transport tests, and mark live verification `BLOCKED(no Wazuh instance)`.
+- **Failure policy (strict):** timeout, TLS error, 401/403, 5xx, malformed JSON → return `None` (unknown) and log a structured warning. **Never** convert a failure into `not_met`.
+- Factory `get_connector(settings)` by `SIEM_PROVIDER` ∈ `none|mock|wazuh`.
+
+### S04 Configuration and security
+Env only: `SIEM_PROVIDER`, `SIEM_URL`, `SIEM_USER`, `SIEM_PASSWORD`, `SIEM_INDEXER_URL`, `SIEM_INDEXER_USER`, `SIEM_INDEXER_PASSWORD`, `SIEM_VERIFY_TLS` (default `true`), `SIEM_TIMEOUT_SECONDS` (default 5). Rules:
+- The SIEM URL comes from server config **only**, never from an API request (prevents SSRF).
+- Credentials never logged, never returned by any endpoint, never in the PDF.
+- Disabling TLS verification requires an explicit env value and logs a startup warning.
+- Add `SecretStr` for passwords in settings.
+
+### S05 API and scoring integration
+- `GET /api/v1/siem/status` → `{provider, reachable, last_checked}` (no secrets).
+- `POST /api/v1/assessments/{id}/siem-sync` (auth, org-scoped, rate-limited) → calls the connector, writes `ControlResponse` rows with `source="siem"`, invalidates scores like T02, returns the evidence summary. If the connector returns unknown → `502 {"error_code":"SIEM_UNAVAILABLE"}` and **no rows are written or changed**.
+- Mapping:
+  - DET-02: `total == 0` → `not_met`; `active/total ≥ 0.90` → `met`; `≥ 0.50` → `partial`; else `not_met`.
+  - DET-03: `rules_enabled == 0` → `not_met`; `rules_enabled ≥ 1` and no validated alerts (or indexer not configured) → `partial`; `rules_enabled ≥ 3` and `recent_alerts_30d ≥ 1` → `met`. Wording in the UI: "detections exist" vs "detections proven by a test alert".
+- `effective_response` (T04) already prefers `siem`; extend `/evidence` and the PDF to show the siem source and any conflict with the questionnaire answer.
+- Rate limit sync (default 6/min per user).
+
+### S06 `siem-lab/` (lab assets, versioned and testable without a live SIEM)
+Create:
+- `siem-lab/README.md`: isolated-network warning (host-only/internal network, disposable VMs with snapshots, never a production or shared network), VM sizing, Wazuh single-node install pointer to the official docs, agent enrollment, how to point the tool at it, how to tear down.
+- `siem-lab/wazuh/local_rules.xml`: custom rules (IDs 100100 to 100199, group `rrat_ransomware`). Seed set (extend to 6 to 8 rules, each with a MITRE ID):
+```xml
+<group name="rrat_ransomware,windows,">
+  <rule id="100100" level="14">
+    <if_group>sysmon_event1</if_group>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)vssadmin(\.exe)?\s+delete\s+shadows</field>
+    <description>RRAT: Volume shadow copies deleted (recovery inhibition)</description>
+    <mitre><id>T1490</id></mitre>
+  </rule>
+  <rule id="100101" level="13">
+    <if_group>sysmon_event1</if_group>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)bcdedit(\.exe)?\s+.*recoveryenabled\s+no</field>
+    <description>RRAT: Windows recovery disabled via bcdedit</description>
+    <mitre><id>T1490</id></mitre>
+  </rule>
+  <rule id="100102" level="13">
+    <if_group>sysmon_event1</if_group>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)wbadmin(\.exe)?\s+delete\s+(catalog|backup|systemstatebackup)</field>
+    <description>RRAT: Backup catalog or backups deleted via wbadmin</description>
+    <mitre><id>T1490</id></mitre>
+  </rule>
+  <rule id="100103" level="12">
+    <if_group>sysmon_event1</if_group>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)wevtutil(\.exe)?\s+(cl|clear-log)\b</field>
+    <description>RRAT: Windows event log cleared (anti-forensics)</description>
+    <mitre><id>T1070.001</id></mitre>
+  </rule>
+</group>
+```
+  Add rules you can justify for Linux (auditd) and for suspicious mass file-extension changes only if you can express them with Wazuh syntax you have verified against the docs; otherwise leave them out and say so in `DECISIONS.md`.
+- `siem-lab/agent/ossec_snippet.xml`: `localfile` entry collecting the Sysmon operational channel.
+- `siem-lab/samples/`: positive and negative sample command lines per rule (plain text files).
+- `siem-lab/atomic-tests.md`: a table mapping **published Atomic Red Team test IDs** (reference by technique/test number only, no scripts copied) to the rule that should fire and the ATT&CK technique: T1490 (shadow copy deletion), T1070.001 (log clearing), T1059.001 (encoded PowerShell), T1547.001 (run key persistence). Each row has: snapshot first, run only in the lab VM, expected rule ID, how to confirm the alert, how to revert. Do **not** include anything that targets other machines.
+- **Rule unit test (runs in CI, no Wazuh needed):** parse `local_rules.xml` with `xml.etree`; assert well-formed, IDs unique and within 100100 to 100199, every rule has a `mitre/id` matching `^T\d{4}(\.\d{3})?$`, every `pcre2` regex compiles after converting `(?i)` handling to Python `re`, and every positive sample matches exactly its rule while every negative sample matches none.
+
+### S07 Mock Wazuh service and demo overlay
+`siem-lab/mock-wazuh/` (a small FastAPI app + Dockerfile) implementing exactly the endpoints the connector uses, with scenario switching via an env var. `docker-compose.siem.yml` overlay adds it and sets `SIEM_PROVIDER=wazuh`, `SIEM_URL=http://mock-wazuh:55000`, so the full integration (real `WazuhConnector` over real HTTP) is demoable and CI-testable without an 8 GB Wazuh install.
+Proof: smoke script variant `scripts/smoke_siem.py` runs the whole flow with the overlay and asserts the evidence shows `siem` for DET-02/DET-03 under each scenario (healthy → met, partial → partial, empty → not_met, down → 502 and nothing changed).
+
+### S08 Frontend and report
+- A "SIEM evidence" panel, shown only when `/siem/status` says a provider is configured: connection state, Sync button, per-control result with confidence badge, clear wording for the "detections exist" vs "proven" difference, error state for `SIEM_UNAVAILABLE`.
+- PDF: a "Verification sources" section (counts of controls per confidence level) and per-control source labels; a short statement that SIEM evidence was collected at timestamp X from provider Y.
+- Extend the Playwright E2E with a SIEM-overlay scenario (`mock` provider) proving the Sync flow.
+
+### S09 Test matrix (all must exist and pass)
+| Area | Cases |
+|---|---|
+| Wazuh client (mock transport) | auth success; token reuse; token expiry refresh; 401; 403; 5xx; timeout; TLS error; malformed JSON; empty agent list; partial agents; unknown extra fields tolerated |
+| Mapping | every threshold boundary (0.49/0.50/0.89/0.90), rules 0/1/2/3, alerts none/some/indexer absent |
+| API | sync success; sync with SIEM down changes nothing; cross-org sync forbidden; unauthenticated; rate limit; `provider=none` returns a clear 404/409 for sync |
+| Scoring | siem overrides questionnaire; conflict flagged; score invalidated on sync; incomplete gating still works |
+| Security | no secrets in logs/responses/PDF (grep captured logs for the password string); SIEM URL not accepted from request body/query |
+| Rules | the S06 rule unit test |
+
+### S10 Documentation
+Update `README.md`, `ARCHITECTURE.md`, `SECURITY.md` (SIEM credential handling, lab-only simulation guidance, evidence confidence model, what the SIEM layer does **not** prove), `CONTROLS.md` (regenerate), `CHANGELOG.md`. Every claim in the docs must be backed by a test or command listed in `scripts/verify_all.py`.
+
+---
+
+## 5. Phase 3: final gates and report
+
+### 5.1 Gates (all must pass, with real output pasted to the log)
+1. `python scripts/verify_all.py` exits 0.
+2. Backend coverage ≥ 90% overall, ≥ 85% per module.
+3. `bandit` clean for backend and agent (documented suppressions only).
+4. `pip-audit` clean for backend, agent and dev requirements; `npm audit --audit-level=high` exits 0.
+5. `alembic upgrade head` from empty DB, `alembic check` no drift, one downgrade/upgrade round trip.
+6. Playwright E2E (real backend) passes, including the SIEM-overlay scenario.
+7. If Docker is up: compose build, up, healthy, `smoke.py` and `smoke_siem.py` pass, `down -v`. Otherwise `BLOCKED(docker daemon not running)` with the exact commands for the owner.
+
+### 5.2 Regression matrix (each must be an automated test that now passes)
+| Previously reproduced problem | Expected now |
+|---|---|
+| Duplicate control_id → 500 | 422 `SCHEMA_VALIDATION_FAILED` |
+| Edit answers after scoring → stale 100 in report | scores cleared; report returns 409 until re-scored |
+| All-met + hostile heuristic scan → 85.87 | stays 100; conflict flagged |
+| Zero/partial answers → "complete" | 422 `ASSESSMENT_INCOMPLETE` with missing codes |
+| Demo trend empty, Score → 0.0 | 3 trend points; Score reproduces stored values |
+| PDF lines cut / 6 items hidden | all items, wrapped, weight-ordered |
+| 60 wrong logins → 60×401 | 429 after the limit |
+| 422 echoes password and 3 MB body | no `input` in errors; 413 over limit |
+| `/metrics` public | 401 without token |
+| `POST /organizations` spam | endpoint gone |
+| Password differing after byte 72 logs in | >72 bytes rejected |
+| Scan dated 1999 / 2099, fake agent version | 422 |
+| PyJWT 15 advisories, npm high/critical | audits clean |
+| Linux/macOS EDR always false | `None` (unknown) |
+
+### 5.3 Anti-stub scan (run after every task and at the end; output must be empty)
+```
+git grep -nE "TODO|FIXME|XXX|NotImplementedError|placeholder|lorem ipsum|your_.*_here|raise NotImplemented" -- "*.py" "*.js" "*.jsx" "*.ts" "*.md" ":!node_modules" ":!docs/verification-log.md" ":!MASTER_BUILD_PROMPT.md"
+```
+Also confirm: no `pass` as a sole function body, no empty `except:`, no `@pytest.mark.skip/xfail`, no `.only(` in tests, no `eslint-disable`/`noqa`/`nosec` without a justification comment on the same line.
+
+### 5.4 Final report (your last message)
+```
+## Task <ID> - <name>
+Status: DONE / BLOCKED(reason)
+Commit: <hash>
+Evidence: <trimmed real output, or pointer to docs/verification-log.md#anchor>
+Notes: <decisions made, anything left, why>
+```
+End with three lists only: **Verified** (with the command that proved each), **Blocked / not verified** (with the exact command the owner must run), **Known limitations**. Do **not** write an overall "production-ready" verdict. The owner will judge from the evidence.
+
+## 6. Start now
+1. Run Phase 0.
+2. Work T01 to T13 strictly in order, then S01 to S10.
+3. After the last task, run Phase 3 and write the final report.
+Do not stop between tasks. Do not ask questions. Do not summarize until the end.

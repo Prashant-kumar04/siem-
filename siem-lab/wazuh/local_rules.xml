@@ -1,0 +1,38 @@
+<group name="rrat_ransomware,windows,">
+  <rule id="100100" level="14">
+    <if_group>sysmon_event1</if_group>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)vssadmin(\.exe)?\s+delete\s+shadows</field>
+    <description>RRAT: Volume shadow copies deleted (recovery inhibition)</description>
+    <mitre><id>T1490</id></mitre>
+  </rule>
+  <rule id="100101" level="13">
+    <if_group>sysmon_event1</if_group>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)bcdedit(\.exe)?\s+.*recoveryenabled\s+no</field>
+    <description>RRAT: Windows recovery disabled via bcdedit</description>
+    <mitre><id>T1490</id></mitre>
+  </rule>
+  <rule id="100102" level="13">
+    <if_group>sysmon_event1</if_group>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)wbadmin(\.exe)?\s+delete\s+(catalog|backup|systemstatebackup)</field>
+    <description>RRAT: Backup catalog or backups deleted via wbadmin</description>
+    <mitre><id>T1490</id></mitre>
+  </rule>
+  <rule id="100103" level="12">
+    <if_group>sysmon_event1</if_group>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)wevtutil(\.exe)?\s+(cl|clear-log)\b</field>
+    <description>RRAT: Windows event log cleared (anti-forensics)</description>
+    <mitre><id>T1070.001</id></mitre>
+  </rule>
+  <rule id="100104" level="12">
+    <if_group>sysmon_event1</if_group>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)powershell(\.exe)?\s+.*-(enc|encodedcommand)\s+[A-Za-z0-9+/=]{16,}</field>
+    <description>RRAT: Encoded PowerShell execution detected</description>
+    <mitre><id>T1059.001</id></mitre>
+  </rule>
+  <rule id="100105" level="12">
+    <if_group>sysmon_event1</if_group>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)reg(\.exe)?\s+add\s+.*\\CurrentVersion\\Run\b</field>
+    <description>RRAT: Registry Run key persistence modification</description>
+    <mitre><id>T1547.001</id></mitre>
+  </rule>
+</group>

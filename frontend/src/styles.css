@@ -179,11 +179,15 @@ p {
 }
 
 .app-shell {
-  min-height: 100vh;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: #eef2f4;
 }
 
 .topbar {
+  flex: 0 0 auto;
   height: 76px;
   justify-content: space-between;
   padding: 0 24px;
@@ -231,20 +235,32 @@ p {
 }
 
 .dashboard-grid {
+  flex: 1 1 auto;
+  min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
-  grid-template-areas:
-    "command scan"
-    "score scan"
-    "questions scan";
+  grid-template-columns: minmax(0, 1fr) 390px;
   gap: 18px;
   padding: 18px;
+  overflow: hidden;
+}
+
+.dashboard-main {
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  padding-right: 6px;
+  display: grid;
+  gap: 18px;
+  align-content: start;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: #b9c6ca transparent;
 }
 
 #assessment-actions,
 #controls,
 #host-scan {
-  scroll-margin-top: 96px;
+  scroll-margin-top: 18px;
 }
 
 .command-panel,
@@ -254,25 +270,37 @@ p {
   padding: 16px;
 }
 
-.command-panel {
-  grid-area: command;
-}
-
-.score-panel {
-  grid-area: score;
-}
-
-.questionnaire-panel {
-  grid-area: questions;
-}
-
 .scan-panel {
-  grid-area: scan;
-  align-self: start;
-  position: sticky;
-  top: 94px;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
   display: grid;
   gap: 13px;
+  align-content: start;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: #b9c6ca transparent;
+}
+
+.dashboard-main::-webkit-scrollbar,
+.scan-panel::-webkit-scrollbar {
+  width: 8px;
+}
+
+.dashboard-main::-webkit-scrollbar-track,
+.scan-panel::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.dashboard-main::-webkit-scrollbar-thumb,
+.scan-panel::-webkit-scrollbar-thumb {
+  background: #c2cfd3;
+  border-radius: 999px;
+}
+
+.dashboard-main::-webkit-scrollbar-thumb:hover,
+.scan-panel::-webkit-scrollbar-thumb:hover {
+  background: #8fa3aa;
 }
 
 .section-title {
@@ -664,17 +692,22 @@ p {
 }
 
 @media (max-width: 980px) {
-  .dashboard-grid {
-    grid-template-columns: 1fr;
-    grid-template-areas:
-      "command"
-      "score"
-      "questions"
-      "scan";
+  .app-shell {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
   }
 
+  .dashboard-grid {
+    grid-template-columns: 1fr;
+    overflow: visible;
+  }
+
+  .dashboard-main,
   .scan-panel {
-    position: static;
+    height: auto;
+    overflow: visible;
+    padding-right: 0;
   }
 
   .control-row {
@@ -730,5 +763,227 @@ p {
   .segmented button:last-child {
     border-bottom: 0;
   }
+}
+
+.quick-start-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #66757a;
+  font-size: 12px;
+  text-transform: uppercase;
+}
+
+.quick-start-divider::before,
+.quick-start-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: #dbe3e5;
+}
+
+.execution-log {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid #d3dcdf;
+  border-radius: 7px;
+  background: #f7fafb;
+  display: grid;
+  gap: 8px;
+}
+
+.execution-log h3 {
+  text-transform: uppercase;
+  font-size: 11px;
+  color: #435157;
+  font-weight: 800;
+}
+
+.execution-log ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.exec-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.exec-step.done {
+  color: #27613d;
+}
+
+.exec-step.failed {
+  color: #9a371e;
+}
+
+.exec-step.running {
+  color: #126b7c;
+}
+
+.weight-tag {
+  font-size: 11px;
+  color: #66757a;
+  font-weight: 600;
+}
+
+.source-badge.siem {
+  background: #e3effa;
+  color: #0e4a7b;
+}
+
+.verdict-badge {
+  display: inline-flex;
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.verdict-badge.met {
+  background: #e4f3e8;
+  color: #27613d;
+}
+
+.verdict-badge.partial {
+  background: #fbf2de;
+  color: #8a5b13;
+}
+
+.verdict-badge.not_met {
+  background: #fbeae7;
+  color: #9a371e;
+}
+
+.verdict-badge.unknown {
+  background: #edf1f2;
+  color: #536166;
+}
+
+.telemetry-note {
+  color: #0e4a7b !important;
+  font-size: 12px !important;
+  background: #f2f7fc;
+  border: 1px solid #d3e2f0;
+  border-radius: 6px;
+  padding: 6px 9px;
+}
+
+.siem-box {
+  display: grid;
+  gap: 10px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #dbe3e5;
+}
+
+.siem-status-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.siem-status-row select {
+  min-height: 34px;
+  font-size: 12px;
+}
+
+.eval-list {
+  display: grid;
+  gap: 8px;
+}
+
+.eval-item {
+  border: 1px solid #dbe3e5;
+  background: #f7fafb;
+  border-radius: 7px;
+  padding: 8px 10px;
+  display: grid;
+  gap: 4px;
+}
+
+.eval-item div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.eval-item p {
+  font-size: 12px;
+  color: #435157;
+  line-height: 1.4;
+}
+
+.rule-tester {
+  font-size: 12px;
+  color: #435157;
+}
+
+.rule-tester summary {
+  cursor: pointer;
+  color: #126b7c;
+  font-weight: 750;
+}
+
+.rule-tester-body {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.preset-chips button {
+  min-height: 28px;
+  font-size: 11px;
+  padding: 0 8px;
+}
+
+.rule-result p {
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.controls-header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.controls-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.control-actions {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.run-check-btn {
+  min-height: 32px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #126b7c;
+  border-color: #9ec5cc;
+  background: #f3f9fa;
+}
+
+.run-check-btn:hover:not(:disabled) {
+  background: #e5f2f4;
+  border-color: #126b7c;
 }
 
