@@ -10,6 +10,7 @@ from app.schemas import ScanUpload
 
 STATUS_VALUES = {"met": 1.0, "partial": 0.5, "not_met": 0.0}
 CATEGORIES = ("prevent", "detect", "respond", "recover")
+HEURISTIC_SCAN_KEYS = {"edr_process_running", "backup_software_detected"}
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,21 @@ def _response_value(status: str | None) -> float:
     return STATUS_VALUES.get(status, 0.0)
 
 
+def effective_response(control: ControlDefinition, by_source: dict[str, ControlResponse]):
+    """Select the response used for scoring and report source disclosure."""
+    questionnaire = by_source.get("questionnaire")
+    scan = by_source.get("scan")
+    if scan and control.scan_key not in HEURISTIC_SCAN_KEYS:
+        return scan, "scan", bool(questionnaire and questionnaire.status != scan.status)
+    if scan and control.scan_key in HEURISTIC_SCAN_KEYS:
+        return (
+            questionnaire or scan,
+            "questionnaire" if questionnaire else "scan",
+            bool(questionnaire and questionnaire.status != scan.status),
+        )
+    return questionnaire, "questionnaire" if questionnaire else None, False
+
+
 def _scan_status(control: ControlDefinition, scan: ScanUpload) -> tuple[str, dict] | None:
     checks = scan.checks
     if control.scan_key == "edr_process_running":
@@ -61,9 +77,7 @@ def _scan_status(control: ControlDefinition, scan: ScanUpload) -> tuple[str, dic
         status = "partial" if checks.backup_software_detected else "not_met"
         return (status, {"backup_software_detected": checks.backup_software_detected})
     if control.scan_key == "mfa_policy_detected":
-        if checks.mfa_policy_detected is None:
-            return None
-        return ("met" if checks.mfa_policy_detected else "not_met", {"mfa_policy_detected": checks.mfa_policy_detected})
+        return None
     if control.scan_key == "os_patch_age_days":
         if checks.os_patch_age_days is None:
             return None
@@ -104,6 +118,7 @@ def upsert_response(
         raw_value=raw_value,
     )
     db.add(response)
+    db.flush()
     return response
 
 
@@ -132,11 +147,13 @@ def compute_assessment_scores(db: Session, assessment: Assessment) -> list[Score
     responses = list(
         db.execute(select(ControlResponse).where(ControlResponse.assessment_id == assessment.id)).scalars()
     )
-    by_control_source = {(response.control_id, response.source): response for response in responses}
+    by_control_source: dict[str, dict[str, ControlResponse]] = {}
+    for response in responses:
+        by_control_source.setdefault(response.control_id, {})[response.source] = response
 
     weighted: list[WeightedResponse] = []
     for control in controls:
-        chosen = by_control_source.get((control.id, "scan")) or by_control_source.get((control.id, "questionnaire"))
+        chosen, _, _ = effective_response(control, by_control_source.get(control.id, {}))
         weighted.append(
             WeightedResponse(
                 weight=control.weight,

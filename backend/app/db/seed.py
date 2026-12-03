@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from app.models import ControlDefinition
 
 
-RUBRIC_VERSION = "2026.07"
+RUBRIC_VERSION = "2026.12"
 
 
 CONTROL_SEED_DATA: list[dict] = [
@@ -81,9 +81,9 @@ CONTROL_SEED_DATA: list[dict] = [
         "description": "Endpoint detections are centrally monitored and triaged.",
         "remediation": "Route EDR alerts to a monitored queue with documented triage ownership.",
         "weight": 5,
-        "check_method": "questionnaire+scan",
+        "check_method": "questionnaire",
         "questionnaire_prompt": "Are endpoint alerts centrally monitored and triaged?",
-        "scan_key": "edr_process_running",
+        "scan_key": None,
     },
     {
         "code": "DET-02",
@@ -213,9 +213,9 @@ CONTROL_SEED_DATA: list[dict] = [
         "description": "Critical backups are protected from alteration or deletion by compromised administrators.",
         "remediation": "Use immutable storage, offline copies, or separate backup administration with MFA.",
         "weight": 5,
-        "check_method": "questionnaire+scan",
+        "check_method": "questionnaire",
         "questionnaire_prompt": "Are critical backups immutable, offline, or otherwise protected from tampering?",
-        "scan_key": "backup_software_detected",
+        "scan_key": None,
     },
     {
         "code": "REC-02",
@@ -283,11 +283,7 @@ def seed_controls(db: Session) -> None:
                 ControlDefinition.rubric_version == RUBRIC_VERSION,
             )
         ).scalar_one_or_none()
-        if existing:
-            for key, value in item.items():
-                setattr(existing, key, value)
-            existing.rubric_version = RUBRIC_VERSION
-        else:
+        if not existing:
             db.add(ControlDefinition(rubric_version=RUBRIC_VERSION, **item))
     db.commit()
 

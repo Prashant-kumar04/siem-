@@ -58,6 +58,8 @@ def _run_readonly_command(command: list[str]) -> str | None:
 
 
 def edr_process_running() -> bool | None:
+    if platform.system().lower() != "windows":
+        return None
     names = _process_names()
     if not names:
         return None
@@ -65,6 +67,8 @@ def edr_process_running() -> bool | None:
 
 
 def backup_software_detected() -> bool | None:
+    if platform.system().lower() != "windows":
+        return None
     names = _process_names()
     if not names:
         return None
@@ -77,8 +81,14 @@ def firewall_enabled() -> bool | None:
         output = _run_readonly_command(["netsh", "advfirewall", "show", "allprofiles", "state"])
         if output is None:
             return None
-        states = [line for line in output.lower().splitlines() if "state" in line]
-        return bool(states) and all("on" in line for line in states)
+        states = []
+        for line in output.lower().splitlines():
+            fields = line.split()
+            if fields and fields[0] == "state" and fields[-1] in {"on", "off"}:
+                states.append(fields[-1])
+        if not states:
+            return None
+        return all(state == "on" for state in states)
     if system == "linux":
         if shutil.which("ufw"):
             output = _run_readonly_command(["ufw", "status"])
@@ -91,7 +101,11 @@ def firewall_enabled() -> bool | None:
         if shutil.which("firewall-cmd"):
             output = _run_readonly_command(["firewall-cmd", "--state"])
             if output:
-                return "running" in output.lower()
+                state = output.strip().lower()
+                if state == "running":
+                    return True
+                if state == "not running":
+                    return False
     if system == "darwin":
         output = _run_readonly_command(["/usr/libexec/ApplicationFirewall/socketfilterfw", "--getglobalstate"])
         if output:
@@ -111,14 +125,14 @@ def os_patch_age_days() -> int | None:
                 "powershell",
                 "-NoProfile",
                 "-Command",
-                "Get-HotFix | Sort-Object InstalledOn -Descending | Select-Object -First 1 -ExpandProperty InstalledOn",
+                "Get-HotFix | Sort-Object InstalledOn -Descending | Select-Object -First 1 -ExpandProperty InstalledOn | ForEach-Object { $_.ToString('yyyy-MM-dd') }",
             ]
         )
         if not output:
             return None
         for line in output.splitlines():
             try:
-                installed = datetime.strptime(line.strip(), "%A, %B %d, %Y")
+                installed = datetime.strptime(line.strip(), "%Y-%m-%d")
                 return max((datetime.now() - installed).days, 0)
             except ValueError:
                 continue

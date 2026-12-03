@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 
 StatusLiteral = Literal["met", "partial", "not_met"]
@@ -74,6 +74,20 @@ class AssessmentCreated(StrictModel):
     created_at: datetime
 
 
+class AssessmentListItem(StrictModel):
+    id: str
+    status: str
+    rubric_version: str
+    created_at: datetime
+    completed_at: datetime | None
+
+
+class AssessmentProgress(StrictModel):
+    answered: int
+    total: int
+    missing_codes: list[str]
+
+
 class ControlDefinitionRead(StrictModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -98,6 +112,13 @@ class QuestionnaireAnswer(StrictModel):
 
 class QuestionnaireUpdate(StrictModel):
     answers: list[QuestionnaireAnswer] = Field(min_length=1, max_length=40)
+
+    @model_validator(mode="after")
+    def reject_duplicate_controls(self):
+        control_ids = [answer.control_id for answer in self.answers]
+        if len(control_ids) != len(set(control_ids)):
+            raise ValueError("duplicate control_id in answers")
+        return self
 
 
 class ScanChecks(StrictModel):

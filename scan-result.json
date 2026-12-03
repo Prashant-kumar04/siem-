@@ -1,0 +1,11 @@
+{
+  "agent_version": "1.0.0",
+  "scanned_at": "2026-12-02T06:30:50.514789Z",
+  "checks": {
+    "edr_process_running": false,
+    "os_patch_age_days": 1,
+    "firewall_enabled": true,
+    "backup_software_detected": false,
+    "mfa_policy_detected": null
+  }
+}

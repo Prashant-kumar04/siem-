@@ -1,8 +1,8 @@
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, generate_latest
-from sqlalchemy import desc, select
+from sqlalchemy import delete, desc, select
 from sqlalchemy.orm import Session
 
 from app.api.errors import api_error
@@ -14,6 +14,8 @@ from app.models import Assessment, ControlDefinition, ControlResponse, Organizat
 from app.schemas import (
     AssessmentCreate,
     AssessmentCreated,
+    AssessmentListItem,
+    AssessmentProgress,
     AssessmentRead,
     ControlDefinitionRead,
     LoginRequest,
@@ -28,7 +30,7 @@ from app.schemas import (
     RegisterRequest,
 )
 from app.services.reporting import build_assessment_report_pdf
-from app.services.scoring import apply_scan_results, compute_assessment_scores, upsert_response
+from app.services.scoring import apply_scan_results, compute_assessment_scores, effective_response, upsert_response
 
 
 router = APIRouter(prefix="/api/v1")
@@ -104,11 +106,15 @@ def create_organization(payload: OrganizationCreate, _: User = Depends(require_a
 
 
 @router.get("/controls", response_model=list[ControlDefinitionRead])
-def list_controls(db: Session = Depends(get_db), _: User = Depends(current_user)):
+def list_controls(
+    rubric_version: str = RUBRIC_VERSION,
+    db: Session = Depends(get_db),
+    _: User = Depends(current_user),
+):
     return list(
         db.execute(
             select(ControlDefinition)
-            .where(ControlDefinition.rubric_version == RUBRIC_VERSION)
+            .where(ControlDefinition.rubric_version == rubric_version)
             .order_by(ControlDefinition.category, ControlDefinition.code)
         ).scalars()
     )
@@ -128,6 +134,17 @@ def create_assessment(
     db.refresh(assessment)
     ASSESSMENTS_CREATED.inc()
     return assessment
+
+
+@router.get("/assessments", response_model=list[AssessmentListItem])
+def list_assessments(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return list(
+        db.execute(
+            select(Assessment)
+            .where(Assessment.org_id == user.org_id)
+            .order_by(desc(Assessment.created_at))
+        ).scalars()
+    )
 
 
 @router.put("/assessments/{assessment_id}/questionnaire", response_model=AssessmentRead)
@@ -156,7 +173,9 @@ def update_questionnaire(
             answer.status,
             {"evidence": answer.evidence},
         )
+    db.execute(delete(ScoreResult).where(ScoreResult.assessment_id == assessment.id))
     assessment.status = "draft"
+    assessment.completed_at = None
     db.commit()
     db.refresh(assessment)
     return assessment
@@ -176,7 +195,9 @@ def upload_scan(
         written = apply_scan_results(db, assessment, payload)
         if written == 0:
             raise api_error(422, "SCAN_NO_USABLE_CHECKS", "The scan did not include any determinable checks.")
+        db.execute(delete(ScoreResult).where(ScoreResult.assessment_id == assessment.id))
         assessment.status = "scanned"
+        assessment.completed_at = None
         db.commit()
         db.refresh(assessment)
         SCAN_UPLOADS.inc()
@@ -194,6 +215,16 @@ def score_assessment(
     db: Session = Depends(get_db),
 ) -> ScoreSummary:
     assessment = _assessment_for_user(db, assessment_id, user)
+    progress = assessment_progress(assessment_id, user, db)
+    if progress.missing_codes:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "error_code": "ASSESSMENT_INCOMPLETE",
+                "message": "Answer every control before scoring this assessment.",
+                "missing": progress.missing_codes,
+            },
+        )
     scores = compute_assessment_scores(db, assessment)
     db.commit()
     for score in scores:
@@ -205,6 +236,77 @@ def score_assessment(
         maturity_level=scores[0].maturity_level if scores else "Initial",
         categories=[ScoreResultRead.model_validate(score) for score in scores],
     )
+
+
+@router.get("/assessments/{assessment_id}/progress", response_model=AssessmentProgress)
+def assessment_progress(
+    assessment_id: str,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> AssessmentProgress:
+    assessment = _assessment_for_user(db, assessment_id, user)
+    controls = list(
+        db.execute(
+            select(ControlDefinition)
+            .where(ControlDefinition.rubric_version == assessment.rubric_version)
+            .order_by(ControlDefinition.code)
+        ).scalars()
+    )
+    responses = list(
+        db.execute(select(ControlResponse).where(ControlResponse.assessment_id == assessment.id)).scalars()
+    )
+    by_control_source: dict[str, dict[str, ControlResponse]] = {}
+    for response in responses:
+        by_control_source.setdefault(response.control_id, {})[response.source] = response
+    missing = [
+        control.code
+        for control in controls
+        if effective_response(control, by_control_source.get(control.id, {}))[0] is None
+    ]
+    return AssessmentProgress(answered=len(controls) - len(missing), total=len(controls), missing_codes=missing)
+
+
+@router.get("/assessments/{assessment_id}/evidence")
+def assessment_evidence(
+    assessment_id: str,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    assessment = _assessment_for_user(db, assessment_id, user)
+    controls = list(
+        db.execute(
+            select(ControlDefinition)
+            .where(ControlDefinition.rubric_version == assessment.rubric_version)
+            .order_by(ControlDefinition.code)
+        ).scalars()
+    )
+    responses = list(
+        db.execute(select(ControlResponse).where(ControlResponse.assessment_id == assessment.id)).scalars()
+    )
+    by_control_source: dict[str, dict[str, ControlResponse]] = {}
+    for response in responses:
+        by_control_source.setdefault(response.control_id, {})[response.source] = response
+    result = []
+    for control in controls:
+        sources = by_control_source.get(control.id, {})
+        effective, source, conflict = effective_response(control, sources)
+        result.append(
+            {
+                "control_id": control.id,
+                "code": control.code,
+                "effective_status": effective.status if effective else None,
+                "effective_source": source,
+                "conflict": conflict,
+                "sources": {
+                    key: {
+                        "status": response.status,
+                        "raw_value": response.raw_value,
+                    }
+                    for key, response in sources.items()
+                },
+            }
+        )
+    return result
 
 
 @router.get("/assessments/{assessment_id}", response_model=AssessmentRead)
@@ -225,8 +327,7 @@ def download_report(
     assessment = _assessment_for_user(db, assessment_id, user)
     scores = list(db.execute(select(ScoreResult).where(ScoreResult.assessment_id == assessment.id)).scalars())
     if not scores:
-        scores = compute_assessment_scores(db, assessment)
-        db.commit()
+        raise api_error(409, "ASSESSMENT_NOT_SCORED", "Score this assessment before downloading its report.")
     controls = list(
         db.execute(
             select(ControlDefinition)
@@ -255,7 +356,7 @@ def organization_trend(
         db.execute(
             select(Assessment)
             .where(Assessment.org_id == organization_id, Assessment.status == "complete")
-            .order_by(desc(Assessment.completed_at))
+            .order_by(Assessment.completed_at, Assessment.created_at)
         ).scalars()
     )
     trend: list[TrendPoint] = []
@@ -265,11 +366,7 @@ def organization_trend(
         ).scalar_one_or_none()
         
         if not score:
-            scores = compute_assessment_scores(db, assessment)
-            db.commit()
-            if not scores:
-                continue
-            score = scores[0]
+            continue
             
         trend.append(
             TrendPoint(

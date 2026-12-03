@@ -1,4 +1,5 @@
 from app.models import Assessment, ControlDefinition, ControlResponse, Organization, ScoreResult
+from app.services.scoring import effective_response
 
 
 def _pdf_escape(text: str) -> str:
@@ -50,11 +51,9 @@ def build_assessment_report_pdf(
     score_by_category = {score.category: score for score in scores}
     overall = scores[0].overall_score if scores else 0.0
     maturity = scores[0].maturity_level if scores else "Initial"
-    response_by_control = {}
+    by_control_source = {}
     for response in responses:
-        existing = response_by_control.get(response.control_id)
-        if existing is None or response.source == "scan":
-            response_by_control[response.control_id] = response
+        by_control_source.setdefault(response.control_id, {})[response.source] = response
 
     lines = [
         "Ransomware Readiness Assessment Report",
@@ -71,14 +70,22 @@ def build_assessment_report_pdf(
 
     lines.extend(["", "Priority remediation:"])
     failed = []
+    selected_responses = {}
     for control in controls:
-        response = response_by_control.get(control.id)
+        response, source, conflict = effective_response(control, by_control_source.get(control.id, {}))
+        selected_responses[control.id] = (response, source, conflict)
         if response is None or response.status != "met":
             failed.append(control)
     if not failed:
         lines.append("- All controls are currently met.")
     else:
         for control in failed[:18]:
-            lines.append(f"- {control.code} {control.name}: {control.remediation}")
+            response, source, conflict = selected_responses[control.id]
+            source_label = {"questionnaire": "self-reported", "scan": "host-scan"}.get(source, "unknown")
+            conflict_label = " [conflicting evidence]" if conflict else ""
+            status_label = response.status.replace("_", " ") if response else "unanswered"
+            lines.append(
+                f"- {control.code} ({status_label}; {source_label}{conflict_label}) {control.name}: {control.remediation}"
+            )
     return _build_simple_pdf(lines)
 

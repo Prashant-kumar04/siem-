@@ -49,7 +49,7 @@ class Assessment(Base):
     org_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), nullable=False, index=True)
     created_by_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     status: Mapped[str] = mapped_column(String(32), default="draft", nullable=False)
-    rubric_version: Mapped[str] = mapped_column(String(32), default="2026.07", nullable=False)
+    rubric_version: Mapped[str] = mapped_column(String(32), default="2026.12", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -65,7 +65,7 @@ class ControlDefinition(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_str)
     code: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
-    rubric_version: Mapped[str] = mapped_column(String(32), default="2026.07", nullable=False, index=True)
+    rubric_version: Mapped[str] = mapped_column(String(32), default="2026.12", nullable=False, index=True)
     category: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(180), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)

@@ -69,9 +69,9 @@ def test_download_report_unscored(client: TestClient, auth_headers: dict):
     res = client.post("/api/v1/assessments", json={}, headers=auth_headers)
     assessment_id = res.json()["id"]
     
-    # Download without scoring first (should auto-score)
     res = client.get(f"/api/v1/assessments/{assessment_id}/report", headers=auth_headers)
-    assert res.status_code == 200
+    assert res.status_code == 409
+    assert res.json()["error_code"] == "ASSESSMENT_NOT_SCORED"
 
 def test_trend_routes(client: TestClient, auth_headers: dict):
     auth_res = client.get("/api/v1/controls", headers=auth_headers) # just to get user info if needed, actually let's decode

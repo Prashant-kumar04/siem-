@@ -18,7 +18,8 @@ body {
 
 button,
 input,
-textarea {
+textarea,
+select {
   font: inherit;
 }
 
@@ -47,7 +48,8 @@ button:disabled {
 }
 
 input,
-textarea {
+textarea,
+select {
   width: 100%;
   border: 1px solid #b9c6ca;
   border-radius: 7px;
@@ -67,6 +69,15 @@ textarea {
   font-family: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
   font-size: 12px;
   line-height: 1.5;
+}
+
+select {
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid #b9c6ca;
+  border-radius: 7px;
+  color: #172126;
+  background: #ffffff;
 }
 
 label {
@@ -183,6 +194,12 @@ p {
   z-index: 5;
 }
 
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .title-lockup {
   gap: 10px;
 }
@@ -222,6 +239,12 @@ p {
     "questions scan";
   gap: 18px;
   padding: 18px;
+}
+
+#assessment-actions,
+#controls,
+#host-scan {
+  scroll-margin-top: 96px;
 }
 
 .command-panel,
@@ -267,6 +290,31 @@ p {
   flex-wrap: wrap;
 }
 
+.demo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #e2e9eb;
+}
+
+.demo-actions span,
+.demo-help {
+  color: #66757a;
+  font-size: 12px;
+}
+
+.demo-actions button {
+  min-height: 32px;
+  font-size: 12px;
+}
+
+.demo-help {
+  margin-top: 5px;
+}
+
 .metrics-row {
   gap: 12px;
   margin-top: 14px;
@@ -284,6 +332,75 @@ p {
 
 .metrics-row span {
   font-weight: 800;
+}
+
+.progress-block {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.progress-block small,
+.panel-help,
+.empty-state,
+.workflow-help {
+  color: #66757a;
+  font-size: 13px;
+}
+
+.workflow-help {
+  margin-bottom: 12px;
+  line-height: 1.45;
+}
+
+.workflow-guide {
+  margin-bottom: 12px;
+  color: #435157;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.workflow-guide summary {
+  cursor: pointer;
+  color: #126b7c;
+  font-weight: 750;
+}
+
+.workflow-guide ol {
+  display: grid;
+  gap: 5px;
+  padding-left: 20px;
+}
+
+.workflow-guide a {
+  color: #126b7c;
+  font-weight: 750;
+}
+
+.progress-track {
+  height: 9px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: #e2e9eb;
+}
+
+.progress-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #126b7c;
+  transition: width 160ms ease;
+}
+
+.assessment-picker {
+  margin-top: 14px;
+}
+
+.warning-text {
+  margin-top: 10px;
+  color: #8a5b13;
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .status-text {
@@ -380,6 +497,113 @@ p {
   gap: 4px;
 }
 
+.control-row .control-copy {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+
+.control-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.evidence-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  color: #66757a;
+  font-size: 12px;
+}
+
+.source-badge {
+  display: inline-flex;
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: #edf1f2;
+  color: #536166;
+  font-weight: 750;
+}
+
+.source-badge.questionnaire {
+  background: #e7f2f3;
+  color: #126b7c;
+}
+
+.source-badge.scan {
+  background: #eaf2e6;
+  color: #496a32;
+}
+
+.conflict-warning {
+  color: #9a371e;
+}
+
+.evidence-input {
+  max-width: 660px;
+}
+
+.evidence-input input {
+  height: 36px;
+  font-weight: 400;
+}
+
+.remediation {
+  color: #66757a;
+  font-size: 13px;
+}
+
+.remediation summary {
+  cursor: pointer;
+  color: #126b7c;
+  font-weight: 750;
+}
+
+.remediation p {
+  margin-top: 6px;
+}
+
+.panel-help {
+  line-height: 1.45;
+}
+
+.scan-instructions {
+  color: #435157;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.scan-instructions summary {
+  cursor: pointer;
+  color: #126b7c;
+  font-weight: 750;
+}
+
+.scan-instructions ol {
+  display: grid;
+  gap: 8px;
+  padding-left: 20px;
+}
+
+.scan-instructions code {
+  overflow-wrap: anywhere;
+  font-size: 11px;
+}
+
+.scan-file-picker input {
+  height: auto;
+  padding: 8px;
+  font-size: 12px;
+}
+
+.scan-json-label textarea {
+  min-height: 220px;
+}
+
 .control-row strong {
   color: #126b7c;
 }
@@ -465,6 +689,11 @@ p {
     gap: 12px;
     padding: 14px;
     flex-direction: column;
+  }
+
+  .topbar-actions {
+    width: 100%;
+    justify-content: space-between;
   }
 
   .dashboard-grid {
